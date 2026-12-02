@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Subs Sensei</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;500&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --border: #e8e4dc;
+    --border-strong: #d0ccc0;
+    --text-primary: #1a1814;
+    --text-secondary: #6b6660;
+    --text-muted: #9e9a94;
+    --accent-jp: #c0392b;
+    --accent-jp-soft: #f4dcd8;
+    --ok: #117a65;
+    --ok-soft: #d9efe9;
+    --bad: #c0392b;
+    --bad-soft: #f4dcd8;
+    --font-jp: 'Noto Serif JP', serif;
+    --font-body: 'Inter', system-ui, sans-serif;
+    --font-mono: 'SF Mono', 'Consolas', monospace;
+    --radius: 10px;
+    --shadow: 0 1px 3px rgba(0,0,0,0.06), 0 4px 12px rgba(0,0,0,0.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #18171a;
+      --surface: #222025;
+      --border: #35323a;
+      --border-strong: #4a4750;
+      --text-primary: #f0ede8;
+      --text-secondary: #a09a94;
+      --text-muted: #6b6660;
+      --accent-jp-soft: #3a2420;
+      --ok-soft: #16302a;
+      --bad-soft: #3a2420;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font-body); background: var(--bg); color: var(--text-primary); min-height: 100vh; }
+  a { color: inherit; text-decoration: none; }
+  button { font-family: inherit; }
+
+  /* ───────── HANKO (sello) ───────── */
+  .hanko {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.6em; height: 1.6em; border-radius: 4px;
+    background: var(--accent-jp); color: #fff;
+    font-family: var(--font-jp); font-size: 0.85em; font-weight: 600;
+    flex-shrink: 0; line-height: 1;
+  }
+
+  /* ───────── HEADER / TOP BAR ───────── */
+  .topbar {
+    padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border);
+    background: var(--surface); position: sticky; top: 0; z-index: 200;
+    display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 0.65rem; }
+  .brand-title { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+  .brand-sub { font-family: var(--font-jp); font-size: 0.8rem; color: var(--accent-jp); letter-spacing: 0.04em; }
+
+  .movie-picker { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; flex-wrap: wrap; }
+  .btn {
+    padding: 0.5rem 1rem; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--bg); color: var(--text-primary); font-size: 0.82rem; font-weight: 500;
+    cursor: pointer; transition: all 0.15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent-jp); color: var(--accent-jp); }
+  .btn-primary { background: var(--accent-jp); border-color: var(--accent-jp); color: #fff; }
+  .btn-primary:hover { background: #a93226; color: #fff; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  select.level-select {
+    padding: 0.5rem 0.8rem; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--bg); color: var(--text-primary); font-size: 0.82rem; cursor: pointer;
+  }
+
+  .movie-label { font-size: 0.82rem; color: var(--text-secondary); }
+  .movie-label strong { color: var(--text-primary); }
+
+  /* ───────── TABS ───────── */
+  .tabs {
+    display: flex; gap: 0.3rem; padding: 0 1.5rem; background: var(--surface);
+    border-bottom: 1px solid var(--border); position: sticky; top: 65px; z-index: 190;
+    overflow-x: auto;
+  }
+  .tab-btn {
+    padding: 0.75rem 1.1rem; border: none; background: none; color: var(--text-muted);
+    font-size: 0.85rem; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent;
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text-primary); }
+  .tab-btn.active { color: var(--accent-jp); border-bottom-color: var(--accent-jp); }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: flex; flex-direction: column; height: calc(100vh - 112px); overflow: hidden; }
+  #panel-readme.active { display: block; height: auto; overflow: visible; }
+
+  .panel-controls-wrapper { flex-shrink: 0; }
+  .panel-scroll { flex: 1; overflow-y: auto; }
+
+  /* ───────── EMPTY / WELCOME STATE ───────── */
+  .empty-state {
+    text-align: center; padding: 5rem 1.5rem; color: var(--text-muted);
+  }
+  .empty-state .jp { font-family: var(--font-jp); font-size: 2.5rem; display: block; margin-bottom: 0.8rem; color: var(--accent-jp); }
+  .empty-state h2 { font-size: 1.1rem; color: var(--text-primary); margin-bottom: 0.5rem; font-weight: 600; }
+  .empty-state p { font-size: 0.85rem; max-width: 420px; margin: 0 auto 1.5rem; line-height: 1.6; }
+
+  /* ───────── CONTROLS (search/filter bar within tab) ───────── */
+  .controls { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; padding: 1.2rem 1.5rem 0.5rem; }
+  .search-box { flex: 1; min-width: 200px; position: relative; }
+  .search-box input { width: 100%; padding: 0.45rem 0.75rem 0.45rem 2.2rem; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text-primary); font-size: 0.85rem; outline: none; transition: border-color 0.15s; }
+  .search-box input:focus { border-color: var(--accent-jp); }
+  .search-icon { position: absolute; left: 0.6rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.8rem; pointer-events: none; }
+  .filter-btn { padding: 0.4rem 0.85rem; border: 1px solid var(--border-strong); border-radius: 20px; background: transparent; color: var(--text-secondary); font-size: 0.78rem; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
+  .filter-btn:hover { border-color: var(--text-secondary); color: var(--text-primary); }
+  .filter-btn.active { color: #fff; border-color: transparent; background: var(--accent-jp); }
+  .counter { font-size: 0.78rem; color: var(--text-muted); padding: 0.4rem 0; white-space: nowrap; margin-left: auto; }
+  .quiz-launch { padding: 0.45rem 0.95rem; }
+
+  /* ───────── CATEGORÍAS DE GRAMÁTICA ───────── */
+  .cat-filters { display: flex; gap: 0.4rem; flex-wrap: wrap; padding: 0.6rem 1.5rem 0.2rem; }
+  .cat-filter-btn { padding: 0.35rem 0.8rem; border: 1px solid var(--border-strong); border-radius: 20px; background: transparent; color: var(--text-secondary); font-size: 0.74rem; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
+  .cat-filter-btn:hover { border-color: var(--text-secondary); color: var(--text-primary); }
+  .cat-filter-btn.active { color: #fff; border-color: transparent; background: var(--c, var(--accent-jp)); }
+
+  .cat-badge { font-size: 0.65rem; font-weight: 600; letter-spacing: 0.06em; padding: 0.15rem 0.5rem; border-radius: 10px; white-space: nowrap; margin-top: 3px; text-transform: uppercase; background: color-mix(in srgb, var(--c, var(--text-muted)) 15%, transparent); color: var(--c, var(--text-muted)); }
+  .cat-badge-empty { opacity: 0.6; cursor: help; }
+  .card-num { background: var(--c, var(--accent-jp)); }
+  .card[class*="cat-"] { border-top: 3px solid var(--c, var(--border-strong)); }
+  .card.cat-sin-datos { border-top: 3px solid var(--border-strong); }
+  .card.cat-sin-datos .card-num { background: var(--text-muted); }
+
+  .cat-verbal        { --c: #c0392b; }
+  .cat-condicional   { --c: #2471a3; }
+  .cat-adjetival     { --c: #117a65; }
+  .cat-nominal       { --c: #7d3c98; }
+  .cat-pasiva        { --c: #b7770d; }
+  .cat-potencial     { --c: #1a5276; }
+  .cat-cambio_estado { --c: #af601a; }
+  .cat-modal         { --c: #6c3483; }
+  .cat-particula     { --c: #196f3d; }
+  .cat-otros         { --c: #5d6d7e; }
+
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; padding: 1rem 1.5rem 2rem; min-height: 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; transition: box-shadow 0.15s; }
+  .card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1), 0 8px 24px rgba(0,0,0,0.07); }
+  .card-head { padding: 0.9rem 1rem 0.7rem; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 0.6rem; }
+  .card-num { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.08em; color: #fff; padding: 0.2rem 0.5rem; border-radius: 4px; white-space: nowrap; margin-top: 2px; }
+  .card-pattern { font-family: var(--font-jp); font-size: 0.95rem; line-height: 1.5; color: var(--text-primary); flex: 1; }
+  .card-body { padding: 0.9rem 1rem; flex: 1; }
+  .explanation { font-size: 0.82rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 0.8rem; padding: 0.5rem 0.7rem; background: var(--bg); border-radius: 6px; border-left: 2px solid var(--border-strong); }
+  .examples-label { font-size: 0.65rem; font-weight: 600; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.5rem; }
+  .example { margin-bottom: 0.6rem; display: flex; flex-direction: column; gap: 0.2rem; }
+  .example:last-child { margin-bottom: 0; }
+  .example-jp { font-family: var(--font-jp); font-size: 0.95rem; color: var(--text-primary); line-height: 1.5; }
+  .example-es { font-size: 0.8rem; color: var(--text-secondary); font-style: italic; }
+  .example-meta { display: flex; align-items: center; gap: 0.5rem; }
+  .timestamp-btn { font-size: 0.7rem; color: var(--text-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.45rem; cursor: pointer; font-family: var(--font-mono); letter-spacing: 0.03em; transition: all 0.12s; white-space: nowrap; }
+  .timestamp-btn:hover { background: var(--accent-jp); color: #fff; border-color: var(--accent-jp); }
+  .block-ref { font-size: 0.68rem; color: var(--text-muted); }
+  .divider { height: 1px; background: var(--border); margin: 0.7rem 0; }
+  .bloque-divider { height: 2px; background: var(--border); margin: 1.2rem 0; }
+  .ver-mas-btn { background: none; border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); font-size: 0.75rem; padding: 0.25rem 0.6rem; margin-top: 0.5rem; cursor: pointer; }
+  .ver-mas-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* Vocab cards: more compact, dictionary-style */
+  .vocab-card .card-head { align-items: baseline; }
+  .vocab-word { font-family: var(--font-jp); font-size: 1.15rem; }
+  .vocab-reading { font-size: 0.75rem; color: var(--text-muted); margin-left: 0.4rem; }
+  .vocab-trans { font-size: 0.88rem; color: var(--text-primary); font-weight: 500; margin-top: 0.3rem; }
+  .vocab-note { font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.4rem; line-height: 1.5; }
+  .vocab-refs { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.6rem; }
+  .vocab-variant { margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+  .vocab-variant:first-of-type { margin-top: 0.5rem; }
+  .vocab-variant-name { font-family: var(--font-jp); font-size: 0.9rem; color: var(--text-primary); display: block; }
+  .nivel-badge {
+    margin-left: auto; font-size: 0.65rem; font-weight: 600; letter-spacing: 0.06em;
+    padding: 0.15rem 0.5rem; border-radius: 10px; white-space: nowrap;
+    background: var(--accent-jp-soft); color: var(--accent-jp); text-transform: uppercase;
+    align-self: center;
+  }
+
+  /* ───────── README PANEL ───────── */
+  .readme-content { max-width: 700px; margin: 0 auto; padding: 2rem 1.5rem 3rem; line-height: 1.7; font-size: 0.92rem; }
+  .readme-content h1 { font-size: 1.4rem; margin: 1.2rem 0 0.8rem; }
+  .readme-content h2, .readme-content h3 { font-size: 1.05rem; margin: 1.3rem 0 0.6rem; color: var(--accent-jp); }
+  .readme-content p { margin-bottom: 0.8rem; color: var(--text-secondary); }
+  .readme-content ul, .readme-content ol { margin: 0.5rem 0 0.8rem 1.3rem; color: var(--text-secondary); }
+  .readme-content li { margin-bottom: 0.4rem; }
+  .readme-content strong { color: var(--text-primary); }
+  .readme-content code { font-family: var(--font-jp); background: var(--bg); padding: 0.1rem 0.35rem; border-radius: 4px; }
+  .readme-content hr { border: none; border-top: 1px solid var(--border); margin: 1.5rem 0; }
+
+  /* ───────── QUIZ MODAL ───────── */
+  .quiz-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 500;
+    display: flex; align-items: center; justify-content: center; padding: 1rem;
+  }
+  .quiz-box {
+    background: var(--surface); border-radius: 14px; max-width: 600px; width: 100%;
+    max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    display: flex; flex-direction: column;
+  }
+  .quiz-header {
+    padding: 1rem 1.3rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 0.7rem;
+  }
+  .quiz-title { font-weight: 700; font-size: 0.95rem; flex: 1; }
+  .quiz-progress { font-size: 0.78rem; color: var(--text-muted); font-family: var(--font-mono); }
+  .quiz-close { background: none; border: none; font-size: 1.1rem; color: var(--text-muted); cursor: pointer; padding: 0.2rem; }
+  .quiz-close:hover { color: var(--accent-jp); }
+  .quiz-body { padding: 1.5rem 1.3rem 2rem; }
+  .quiz-source {
+    font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;
+    letter-spacing: 0.06em; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.4rem;
+  }
+  .quiz-prompt-jp {
+    font-family: var(--font-jp); font-size: 1.3rem; line-height: 1.6;
+    text-align: center; padding: 1.2rem 1rem; background: var(--bg); border-radius: 10px;
+    margin-bottom: 1.5rem;
+  }
+  .quiz-options { display: flex; flex-direction: column; gap: 0.6rem; }
+  .quiz-option {
+    padding: 0.75rem 1rem; border: 1.5px solid var(--border-strong); border-radius: 8px;
+    background: var(--surface); color: var(--text-primary); font-size: 0.88rem; text-align: left;
+    cursor: pointer; transition: all 0.12s; line-height: 1.45;
+  }
+  .quiz-option:hover:not(:disabled) { border-color: var(--accent-jp); }
+  .quiz-option.correct { background: var(--ok-soft); border-color: var(--ok); }
+  .quiz-option.wrong { background: var(--bad-soft); border-color: var(--bad); }
+  .quiz-option:disabled { cursor: default; }
+  .quiz-explain {
+    margin-top: 1.2rem; padding: 0.9rem 1rem; background: var(--bg); border-radius: 8px;
+    font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6; border-left: 3px solid var(--accent-jp);
+    display: none;
+  }
+  .quiz-footer { padding: 1rem 1.3rem; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
+  .quiz-score { font-size: 0.82rem; color: var(--text-secondary); }
+  .quiz-score strong { color: var(--ok); }
+
+  .quiz-loading { text-align: center; padding: 3rem 1.5rem; color: var(--text-muted); font-size: 0.88rem; }
+  .quiz-loading .spinner {
+    width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--accent-jp);
+    border-radius: 50%; margin: 0 auto 1rem; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .quiz-config { display: flex; flex-direction: column; gap: 1rem; padding: 0.5rem 0 1rem; }
+  .quiz-config label { font-size: 0.82rem; color: var(--text-secondary); display: flex; flex-direction: column; gap: 0.4rem; }
+  .quiz-config select, .quiz-config input[type=number] {
+    padding: 0.5rem 0.7rem; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--bg); color: var(--text-primary); font-size: 0.85rem;
+  }
+  .quiz-status-badge {
+    font-size: 0.72rem; padding: 0.3rem 0.6rem; border-radius: 12px; display: inline-flex;
+    align-items: center; gap: 0.4rem; width: fit-content;
+  }
+  .quiz-status-badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .quiz-status-badge.warn { background: #fef9e7; color: #7d6608; }
+  .quiz-status-badge.err { background: var(--bad-soft); color: var(--bad); }
+  .quiz-result { text-align: center; padding: 2rem 1rem; }
+  .quiz-result .big { font-size: 2.4rem; font-weight: 700; color: var(--accent-jp); margin-bottom: 0.4rem; font-family: var(--font-jp); }
+
+  /* ───────── QUIZ — MODOS DE VOCABULARIO ───────── */
+  .quiz-modos {
+    display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.8rem;
+  }
+  .quiz-modo-btn {
+    padding: 0.35rem 0.8rem; border: 1px solid var(--border-strong);
+    border-radius: 20px; background: transparent; color: var(--text-secondary);
+    font-size: 0.74rem; cursor: pointer; white-space: nowrap; transition: all 0.15s;
+  }
+  .quiz-modo-btn:hover { border-color: var(--text-secondary); color: var(--text-primary); }
+  .quiz-modo-btn.active { color: #fff; border-color: transparent; background: var(--accent-jp); }
+
+  .quiz-modo-label {
+    font-size: 0.65rem; font-weight: 600; letter-spacing: 0.1em;
+    color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.5rem;
+  }
+
+  .opt-kanji { font-family: var(--font-jp); font-size: 1rem; }
+  .opt-hira  { font-size: 0.78rem; color: var(--text-muted); }
+  .opt-trad  { font-size: 0.78rem; color: var(--text-secondary); display: block; margin-top: 0.15rem; }
+  .opt-sep   { color: var(--border-strong); }
+
+  /* ───────── TOAST ───────── */
+  .toast {
+    position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
+    background: var(--text-primary); color: var(--bg); padding: 0.6rem 1.1rem;
+    border-radius: 8px; font-size: 0.82rem; z-index: 600; opacity: 0;
+    transition: opacity 0.2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+
+  .empty-list { text-align: center; padding: 3rem 1rem; color: var(--text-muted); grid-column: 1/-1; font-size: 0.88rem; }
+
+  /* ───────── SIDEBAR — lista de películas (carpeta de estudio) ───────── */
+  .app-layout { display: flex; align-items: stretch; }
+  .sidebar {
+    display: none; flex-direction: column; width: 240px; flex-shrink: 0;
+    border-right: 1px solid var(--border); background: var(--surface);
+    height: 100vh; overflow-y: auto; position: sticky; top: 0;
+    transition: width 0.15s ease;
+  }
+  .sidebar-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0.8rem 0.9rem 0.6rem;
+  }
+  .sidebar-header-title {
+    font-size: 0.68rem; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--text-muted); white-space: nowrap;
+    overflow: hidden;
+  }
+  .sidebar-header-actions { display: flex; gap: 0.25rem; flex-shrink: 0; }
+  .sidebar-icon-btn {
+    width: 1.7rem; height: 1.7rem; display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--border-strong); border-radius: 6px; background: transparent;
+    color: var(--text-muted); font-size: 0.8rem; cursor: pointer; transition: all 0.15s;
+  }
+  .sidebar-icon-btn:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+  .sidebar-icon-btn.active { color: var(--accent-jp); border-color: var(--accent-jp); background: var(--accent-jp-soft); }
+
+  .sidebar-list { display: flex; flex-direction: column; padding: 0 0.5rem 1rem; gap: 0.15rem; }
+  .sidebar-item {
+    display: flex; align-items: center; gap: 0.6rem; text-align: left;
+    padding: 0.4rem 0.6rem; border: none; border-radius: 8px;
+    background: transparent; color: var(--text-secondary); font-size: 0.83rem;
+    cursor: pointer; transition: all 0.15s; line-height: 1.35;
+  }
+  .sidebar-item:hover { background: var(--bg); color: var(--text-primary); }
+  .sidebar-item.active { background: var(--accent-jp-soft); color: var(--accent-jp); font-weight: 600; }
+  .sidebar-item-title { overflow-wrap: break-word; }
+  .sidebar-poster {
+    width: 32px; height: 46px; object-fit: cover; border-radius: 4px;
+    flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+  }
+
+  /* Colapsado + fijado: franja estrecha permanente, solo carátulas */
+  .sidebar.collapsed { width: 64px; }
+  .sidebar.collapsed .sidebar-header-title,
+  .sidebar.collapsed .sidebar-item-title { display: none; }
+  .sidebar.collapsed .sidebar-item { justify-content: center; padding: 0.4rem; }
+
+  /* Colapsado + sin fijar: oculto del todo hasta hover-peek */
+  .sidebar.collapsed.unpinned {
+    width: 0; border-right: none; overflow: hidden;
+  }
+  .sidebar.collapsed.unpinned.hover-peek {
+    position: fixed; left: 0; top: 0; width: 240px; height: 100vh; z-index: 300;
+    border-right: 1px solid var(--border); box-shadow: 0 0 24px rgba(0,0,0,0.18);
+    overflow-y: auto;
+  }
+  .sidebar.collapsed.unpinned.hover-peek .sidebar-header-title,
+  .sidebar.collapsed.unpinned.hover-peek .sidebar-item-title { display: inline; }
+  .sidebar.collapsed.unpinned.hover-peek .sidebar-item { justify-content: flex-start; padding: 0.4rem 0.6rem; }
+
+  /* Franja invisible en el borde izquierdo para detectar el hover */
+  .sidebar-hover-zone { position: fixed; left: 0; top: 0; width: 10px; height: 100vh; z-index: 290; }
+
+  .main-content { flex: 1; min-width: 0; }
+
+</style>
+</head>
+<body>
+
+<div class="app-layout">
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <span class="sidebar-header-title">Películas</span>
+      <div class="sidebar-header-actions">
+        <button class="sidebar-icon-btn active" id="pinBtn" onclick="toggleSidebarPin()" title="Fijar panel colapsado">📌</button>
+        <button class="sidebar-icon-btn" id="collapseBtn" onclick="toggleSidebarCollapse()" title="Colapsar panel">«</button>
+      </div>
+    </div>
+    <div class="sidebar-list" id="movieList"></div>
+  </div>
+  <div class="sidebar-hover-zone" id="sidebarHoverZone"></div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <div class="brand">
+        <span class="hanko">先</span>
+        <span class="brand-title">Subs Sensei</span>
+        <span class="brand-sub">字幕先生</span>
+      </div>
+      <div class="movie-picker">
+        <span class="movie-label" id="movieLabel">Ninguna película cargada</span>
+        <select class="level-select" id="levelSelect" style="display:none;" onchange="onLevelChange()"></select>
+        <button class="btn btn-primary" id="loadBtn" onclick="pickFolder()">📂 Cargar carpeta</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="tabs" style="display:none;">
+      <button class="tab-btn active" data-tab="readme" onclick="switchTab('readme')">README</button>
+      <button class="tab-btn" data-tab="gramatica" onclick="switchTab('gramatica')">Gramática</button>
+      <button class="tab-btn" data-tab="vocabulario" onclick="switchTab('vocabulario')">Vocabulario</button>
+    </div>
+
+    <div id="emptyState" class="empty-state">
+      <span class="jp">先生</span>
+      <h2>Carga la carpeta de una película para empezar</h2>
+      <p>Selecciona una carpeta que contenga los ficheros <code>readme_*.txt</code>, <code>gramatica_*.txt</code> y <code>vocabulario_*.txt</code> generados por el pipeline. Si hay varios niveles, podrás elegir cuál estudiar. Si seleccionas una carpeta de estudio con varias películas dentro, aparecerán en una lista lateral.</p>
+      <button class="btn btn-primary" onclick="pickFolder()">📂 Cargar carpeta</button>
+    </div>
+
+    <div id="content" style="display:none;">
+      <div class="tab-panel active" id="panel-readme">
+        <div class="readme-content" id="readmeContent"></div>
+      </div>
+
+      <div class="tab-panel" id="panel-gramatica">
+        <div class="panel-controls-wrapper">
+          <div class="controls">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="gramSearch" placeholder="Buscar patrón, ejemplo o traducción…" autocomplete="off" oninput="renderGramatica()">
+            </div>
+            <button class="btn quiz-launch" onclick="openQuiz('gramatica')">🎯 Quiz de gramática</button>
+            <span class="counter" id="gramCounter"></span>
+          </div>
+          <div class="cat-filters" id="catFilters"></div>
+        </div>
+        <div class="panel-scroll">
+          <div class="grid" id="gramGrid"></div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="panel-vocabulario">
+        <div class="panel-controls-wrapper">
+          <div class="controls">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="vocabSearch" placeholder="Buscar palabra, lectura o traducción…" autocomplete="off" oninput="renderVocabulario()">
+            </div>
+            <button class="btn quiz-launch" onclick="openQuiz('vocabulario')">🎯 Quiz de vocabulario</button>
+            <span class="counter" id="vocabCounter"></span>
+          </div>
+          <div class="cat-filters" id="nivelFilters"></div>
+        </div>
+        <div class="panel-scroll">
+          <div class="grid" id="vocabGrid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="quizMount"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   ESTADO GLOBAL
+   ============================================================ */
+let DIR_HANDLE = null;        // referencia a la carpeta (cuando hay File System Access API)
+let MOVIE_FILES = {};         // { nivel: { gramatica: File, vocabulario: File, readme: File, quiz: File|null } }
+let MOVIE_NAME = "";
+let CURRENT_LEVEL = null;
+let GRAMATICA = [];           // entradas parseadas
+let VOCABULARIO = [];
+let README_HTML = "";
+let QUIZ_DATA = null;         // contenido de quiz_*.json si existe
+let PELICULAS = {};           // { claveCarpeta: { nombreCarpeta, files, tituloMostrado? } } — solo si hay >1 película
+let PELICULA_ACTIVA = null;   // clave de la película activa en la sidebar
+
+/* ============================================================
+   TOAST
+   ============================================================ */
+function toast(msg, ms = 2200) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), ms);
+}
+</script>
+<script src="parsers.js"></script>
+<script src="quiz.js"></script>
+<script src="loader.js"></script>
+</body>
+</html>

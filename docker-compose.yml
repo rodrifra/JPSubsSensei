@@ -1,0 +1,41 @@
+services:
+  ollama:
+    container_name: ollama
+    image: ollama/ollama:latest
+    runtime: nvidia
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ~/IA/slm-models/ollama_home:/root/.ollama
+      # Modelos locales (solo lectura) para `ollama create` desde Modelfile.
+      # `create` duplica el modelo en /root/.ollama/models; el original local
+      # solo hace falta si hay que recrear el modelo con otros parámetros.
+      - ~/IA/slm-models:/root/.ollama/models_custom:ro
+    environment:
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_NUM_PARALLEL=1
+      # PENDIENTE DE REVISAR: descarga el modelo tras cada petición. Se puso por
+      # un problema de memoria con contextos largos (traducción/estudio).
+      - OLLAMA_KEEP_ALIVE=0
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_GPU_OVERHEAD=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - red_ollama
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+networks:
+  red_ollama:
+    # Red compartida con otros proyectos. Crear una vez: docker network create red_ollama
+    external: true

@@ -1,0 +1,31 @@
+# JPSubsSensei - dependencias Python
+# Versiones tomadas del venv de referencia (Python 3.14.6, Debian, RTX 5090).
+# No probado en otras versiones de Python.
+# Requiere además (no pip): ffmpeg (apt) y un servidor Ollama en localhost:11434.
+
+# --- Transcripción (extraer_srt.py) ---
+faster-whisper==1.2.1
+ctranslate2==4.9.1
+
+# --- Análisis y preparación de audio (analyze_audio.py) ---
+torch==2.15.0
+torchaudio==2.11.1
+librosa==1.0.1
+numpy==2.5.5
+silero-vad==6.3
+inaVAMOS==0.1.2
+demucs==4.1.0
+
+# --- Limpieza y traducción (limpiar_srt.py, traducir_srt.py) ---
+requests==2.34.2
+
+# --- Librerías NVIDIA (CUDA 13) para ctranslate2 en GPU ---
+# extraer_srt.py importa nvidia.cublas y nvidia.cudnn para fijar LD_LIBRARY_PATH.
+nvidia-cublas==13.4.1.3
+nvidia-cudnn-cu13==9.26.0.51
+nvidia-cuda-runtime==13.2.86
+nvidia-cuda-cupti==13.2.86
+nvidia-cufft==12.2.0.57
+nvidia-cufile==1.17.1.22
+nvidia-cusolver==12.2.0.11
+nvidia-nvtx==13.2.86

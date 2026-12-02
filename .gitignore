@@ -1,0 +1,21 @@
+# Lista blanca: se ignora todo en la raíz salvo lo que se permite explícitamente.
+/*
+
+# Código y documentación (raíz)
+!/*.py
+!/.gitignore
+!/README.md
+!/LICENSE
+!/requirements.txt
+!/docker-compose.yml
+!/docs
+
+# web_estudio/: se versionan los ficheros que están directamente dentro
+# (el visor web), pero NO sus subdirectorios (películas, SRT, pósters,
+# ficheros de estudio).
+!/web_estudio/
+/web_estudio/*/
+
+
+# models/ y niveles/ son symlinks fuera del repo: no se versionan.
+# Quien clone el repo debe crearlos (ver README).
