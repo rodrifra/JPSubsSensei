@@ -95,10 +95,12 @@ def fijar_ld_library_path_nvidia():
 
 
 # === MODELOS DISPONIBLES ===
+# Rutas relativas al directorio del script, no al directorio de trabajo.
+DIR_MODELOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 MODELOS = {
-    "large-v3":       "./models/large-v3",
-    "large-v3-turbo": "./models/large-v3-turbo",
-    "distil-medium":  "./models/distil-medium-int8",
+    "large-v3":       os.path.join(DIR_MODELOS, "large-v3"),
+    "large-v3-turbo": os.path.join(DIR_MODELOS, "large-v3-turbo"),
+    "distil-medium":  os.path.join(DIR_MODELOS, "distil-medium-int8"),
 }
 
 

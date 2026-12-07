@@ -16,8 +16,8 @@ services:
     environment:
       - OLLAMA_MAX_LOADED_MODELS=1
       - OLLAMA_NUM_PARALLEL=1
-      # PENDIENTE DE REVISAR: descarga el modelo tras cada petición. Se puso por
-      # un problema de memoria con contextos largos (traducción/estudio).
+      # Descarga el modelo tras cada petición. Se puso por un problema de memoria
+      # con contextos largos (traducción/estudio).
       - OLLAMA_KEEP_ALIVE=0
       - OLLAMA_FLASH_ATTENTION=1
       - OLLAMA_KV_CACHE_TYPE=q8_0

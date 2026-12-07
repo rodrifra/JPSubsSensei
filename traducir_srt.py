@@ -42,13 +42,14 @@ PARÁMETROS:
                          (kanjis del nivel mantenidos, resto en hiragana).
                          Fichero: <nombre>_<nivel>_jp.srt
 
-  --pelicula TITULO      Titulo de la pelicula para buscar la sinopsis en Wikipedia.
+  --pelicula TITULO      Titulo de la pelicula o serie para buscar la sinopsis en TMDB.
                          Se usa como contexto en la traduccion para mejorar coherencia
                          de nombres, lugares y tono.
                          Default: nombre del fichero SRT sin extension (con aviso).
+                         Si no se encuentra, el script pide pegar la sinopsis a mano.
 
-  --anio ANIO            Anio de estreno para afinar la busqueda en Wikipedia y evitar
-                         colisiones con peliculas del mismo titulo.
+  --anio ANIO            Anio de estreno (o de la primera emision, en series) para elegir
+                         el resultado de TMDB y evitar colisiones con el mismo titulo.
                          Default: ninguno (con aviso).
 
 FICHEROS GENERADOS (según modo):
@@ -63,7 +64,7 @@ EJEMPLOS:
   # Estimar nivel antes de traducir
   python3 traducir_srt.py pelicula.srt --analyze
 
-  # Traduccion completa con nivel automatico y sinopsis de Wikipedia
+  # Traduccion completa con nivel automatico y sinopsis de TMDB
   python3 traducir_srt.py Tampopo.srt --pelicula "Tampopo" --anio 1985
 
   # Importar traduccion existente, generar SRT dual y solo-JP
@@ -80,6 +81,7 @@ EJEMPLOS:
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -112,10 +114,9 @@ def ref_grammar(nivel: str) -> Path:
 # Orden de niveles (para cortes acumulativos)
 NIVELES = ["A1", "A2.1", "A2.2", "A2B1"]
 
-# Wikipedia
-WIKIPEDIA_API_EN  = "https://en.wikipedia.org/w/api.php"
-WIKIPEDIA_API_ES  = "https://es.wikipedia.org/w/api.php"
-WIKIPEDIA_HEADERS = {"User-Agent": "traducir-srt/1.0 (subtitulos-local@local)"}
+# TMDB (web publica, sin API)
+TMDB_WEB     = "https://www.themoviedb.org"
+TMDB_HEADERS = {"User-Agent": "traducir-srt/1.0", "Accept-Language": "es-ES"}
 
 
 # ─────────────────────────── SRT parsing ───────────────────────────
@@ -284,147 +285,125 @@ def kanjis_del_nivel(nivel: str) -> set[str]:
 
 
 
-# ─────────────────────────── Wikipedia ───────────────────────────
+# ─────────────────────────── Sinopsis (TMDB) ───────────────────────────
 
-def obtener_plot_wikipedia(pelicula: str, anio: int | None) -> tuple[str, str]:
-    """
-    Busca la sinopsis y el género de la pelicula en Wikipedia (EN primero, ES si no encuentra).
-    Devuelve (plot, genero). Cualquiera puede ser string vacío si no se encuentra.
-    """
-    query = f"{pelicula} {anio} film" if anio else f"{pelicula} film"
+def _html_a_texto(fragmento: str) -> str:
+    """Quita etiquetas HTML, decodifica entidades y normaliza espacios."""
+    sin_tags = re.sub(r"<[^>]+>", " ", fragmento)
+    return re.sub(r"\s+", " ", html.unescape(sin_tags)).strip()
 
-    for api_url, lang in [(WIKIPEDIA_API_EN, "en"), (WIKIPEDIA_API_ES, "es")]:
+
+def _tmdb_candidatos(pelicula: str) -> list[dict]:
+    """
+    Busca en la web de TMDB, peliculas y series (peliculas primero).
+    Devuelve [{"ruta": "/movie/16804", "anio": 2008 | None}], sin duplicados.
+    """
+    candidatos, vistos = [], set()
+    for tipo in ("movie", "tv"):
         try:
-            # Buscar pagina
-            r = requests.get(api_url, params={
-                "action":   "query",
-                "list":     "search",
-                "srsearch": query,
-                "format":   "json",
-                "srlimit":  1,
-            }, headers=WIKIPEDIA_HEADERS, timeout=15)
-            resultados = r.json().get("query", {}).get("search", [])
-            if not resultados:
-                continue
-
-            titulo = resultados[0]["title"]
-
-            # Obtener wikitext de la página completa (para extraer infobox con género)
-            r_full = requests.get(api_url, params={
-                "action": "parse",
-                "page":   titulo,
-                "prop":   "wikitext|sections",
-                "format": "json",
-            }, headers=WIKIPEDIA_HEADERS, timeout=15)
-            parse_data  = r_full.json().get("parse", {})
-            wikitext_full = parse_data.get("wikitext", {}).get("*", "")
-            secciones     = parse_data.get("sections", [])
-
-            # Extraer género de la infobox
-            genero = ""
-            m_genre = re.search(
-                r"\|\s*(?:genre|genres|género|genero)\s*=\s*([^\n|}{]+)",
-                wikitext_full, re.IGNORECASE
-            )
-            if m_genre:
-                raw = m_genre.group(1)
-                # Limpiar markup: [[Drama romántico|Drama romántico]] → Drama romántico
-                raw = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", raw)
-                raw = re.sub(r"\{\{[^}]*\}\}", "", raw)
-                raw = re.sub(r"<[^>]+>", "", raw)
-                raw = re.sub(r"'{2,3}", "", raw)
-                # Normalizar separadores (*, <br>, saltos) a coma
-                raw = re.sub(r"\s*[*<br>]\s*|\s*\n\s*", ", ", raw)
-                genero = re.sub(r",\s*,", ",", raw).strip().strip(",").strip()
-                if genero:
-                    print(f"[INFO] Género extraído de Wikipedia: {genero}")
-
-            # Buscar seccion Plot / Argumento / Synopsis / Sinopsis
-            seccion_idx = None
-            for sec in secciones:
-                if sec.get("line", "").lower() in ("plot", "argumento", "synopsis", "sinopsis"):
-                    seccion_idx = sec["index"]
-                    break
-
-            if seccion_idx is None:
-                if genero:
-                    # Al menos tenemos el género, devolver sin plot
-                    print(f"[WARN] No se encontró sección Plot en Wikipedia ({lang})", file=sys.stderr)
-                    return "", genero
-                continue
-
-            # Obtener texto de la seccion Plot
-            r = requests.get(api_url, params={
-                "action":  "parse",
-                "page":    titulo,
-                "prop":    "wikitext",
-                "section": seccion_idx,
-                "format":  "json",
-            }, headers=WIKIPEDIA_HEADERS, timeout=15)
-            wikitext = r.json().get("parse", {}).get("wikitext", {}).get("*", "")
-
-            # Limpiar markup basico
-            texto = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", wikitext)
-            texto = re.sub(r"\{\{[^}]*\}\}", "", texto)
-            texto = re.sub(r"'{2,3}", "", texto)
-            texto = re.sub(r"<[^>]+>", "", texto)
-            texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
-
-            if len(texto) > 200:
-                print(f"[INFO] Plot Wikipedia obtenido ({lang}, {len(texto)} chars): {titulo}")
-                return texto, genero
-
-        except Exception as e:
-            print(f"[WARN] Wikipedia ({lang}): {e}", file=sys.stderr)
+            r = requests.get(f"{TMDB_WEB}/search/{tipo}",
+                             params={"query": pelicula, "language": "es-ES"},
+                             headers=TMDB_HEADERS, timeout=15)
+        except requests.RequestException as e:
+            print(f"[WARN] TMDB ({tipo}): {e}", file=sys.stderr)
             continue
+        if r.status_code != 200:
+            print(f"[WARN] TMDB ({tipo}): HTTP {r.status_code}", file=sys.stderr)
+            continue
+        for tarjeta in r.text.split('class="comp:media-card')[1:]:
+            m_ruta = re.search(r'href="(/(?:movie|tv)/\d+)', tarjeta)
+            if not m_ruta or m_ruta.group(1) in vistos:
+                continue
+            vistos.add(m_ruta.group(1))
+            m_fecha = re.search(r'class="release_date[^"]*">([^<]*)<', tarjeta)
+            anios = re.findall(r"\b(\d{4})\b", m_fecha.group(1)) if m_fecha else []
+            candidatos.append({"ruta": m_ruta.group(1),
+                               "anio": int(anios[-1]) if anios else None})
+    return candidatos
 
-    print("[WARN] No se encontro plot en Wikipedia — continuando sin contexto", file=sys.stderr)
-    return "", ""
+
+def _tmdb_ficha(ruta: str) -> tuple[str, str]:
+    """Descarga la ficha de TMDB y devuelve (sinopsis, generos). Cualquiera puede ir vacio."""
+    r = requests.get(f"{TMDB_WEB}{ruta}", params={"language": "es-ES"},
+                     headers=TMDB_HEADERS, timeout=15)
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}")
+    m_plot = re.search(r'class="overview"[^>]*>\s*<p>(.*?)</p>', r.text, re.DOTALL)
+    plot = _html_a_texto(m_plot.group(1)) if m_plot else ""
+    m_gen = re.search(r'class="genres"[^>]*>(.*?)</span>', r.text, re.DOTALL)
+    nombres = re.findall(r"<a [^>]*>([^<]+)</a>", m_gen.group(1)) if m_gen else []
+    genero = ", ".join(html.unescape(n).strip() for n in nombres if n.strip())
+    return plot, genero
 
 
-def resumir_plot(plot: str, pelicula: str, genero: str = "") -> tuple[str, str]:
+def _pedir_sinopsis_manual(pelicula: str) -> str:
+    """Pide la sinopsis por teclado (pegada). Una linea vacia termina; vacio = sin contexto."""
+    if not sys.stdin.isatty():
+        print("[WARN] No se obtuvo la sinopsis y no hay terminal interactiva — "
+              "continuando sin contexto", file=sys.stderr)
+        return ""
+    print(f"[ENTRADA] No se obtuvo la sinopsis de '{pelicula}'.")
+    print("          Pégala aquí (una línea vacía termina; vacío desde el principio "
+          "= continuar sin contexto):")
+    lineas = []
+    while True:
+        try:
+            linea = input()
+        except EOFError:
+            break
+        if not linea.strip():
+            break
+        lineas.append(linea.strip())
+    return " ".join(lineas)
+
+
+def obtener_plot_tmdb(pelicula: str, anio: int | None) -> tuple[str, str]:
     """
-    Resume el plot de Wikipedia en 3-4 frases utiles como contexto de traduccion.
-    Devuelve (resumen, genero). El género se pasa tal cual si ya viene de Wikipedia;
-    si no, el LLM lo infiere del plot.
-    Usa siempre MODEL_FAST (gemma4:26b) — tarea simple que no requiere maxima calidad.
+    Busca la sinopsis y el genero en la web de TMDB (peliculas y series; sin API).
+    Si no los encuentra o falla la red, pide la sinopsis por teclado.
+    Devuelve (plot, genero). Cualquiera puede ser string vacio.
     """
-    if not plot and not genero:
-        return "", ""
+    plot, genero = "", ""
+    candidatos = _tmdb_candidatos(pelicula)
+    elegido = None
+    if anio:
+        coincidentes = [c for c in candidatos if c["anio"] == anio]
+        if coincidentes:
+            elegido = coincidentes[0]
+            for otro in coincidentes[1:]:
+                print(f"[INFO] Otro resultado de {anio}: {TMDB_WEB}{otro['ruta']}")
+        elif candidatos:
+            print(f"[WARN] TMDB: ningún resultado de {anio} para '{pelicula}'", file=sys.stderr)
+    elif candidatos:
+        elegido = candidatos[0]
+        print("[WARN] Sin --anio se usa el primer resultado de TMDB; puede ser otra película",
+              file=sys.stderr)
+
+    if elegido:
+        url = f"{TMDB_WEB}{elegido['ruta']}"
+        try:
+            plot, genero = _tmdb_ficha(elegido["ruta"])
+            print(f"[INFO] TMDB: {url} ({len(plot)} chars de sinopsis)")
+            if genero:
+                print(f"[INFO] Género extraído de TMDB: {genero}")
+        except (requests.RequestException, RuntimeError) as e:
+            print(f"[WARN] TMDB ({url}): {e}", file=sys.stderr)
 
     if not plot:
-        return "", genero
-
-    print(f"[INFO] Generando resumen de sinopsis con {MODEL_FAST}...")
-    genero_instruccion = (
-        f"El género de la película es: {genero}. Inclúyelo en el resumen." if genero
-        else "Incluye el género de la película en el resumen."
-    )
-    prompt = (
-        f"Resume el siguiente argumento de la pelicula '{pelicula}' en 3-4 frases. "
-        f"Incluye: titulo exacto, tono, personajes principales y contexto temporal/cultural. "
-        f"{genero_instruccion} "
-        f"El resumen se usara como contexto para un traductor de subtitulos. "
-        f"Escribe siempre en español de España (léxico, expresiones y ortografía peninsulares). "
-        f"Responde solo con el resumen, sin explicaciones adicionales.\n\n"
-        f"ARGUMENTO:\n{plot[:3000]}"
-    )
-    try:
-        resumen = llm(prompt, MODEL_FAST)
-        print(f"[INFO] Resumen generado ({len(resumen)} chars)")
-        # Si no había género de Wikipedia, intentar extraerlo del resumen generado
-        genero_final = genero
-        if not genero_final:
-            m = re.search(r"(?:género|genero|es (?:un|una))\s+([^.,;]+)", resumen, re.IGNORECASE)
-            if m:
-                genero_final = m.group(1).strip()
-        return resumen, genero_final
-    except Exception as e:
-        print(f"[WARN] Error generando resumen: {e} — continuando sin resumen", file=sys.stderr)
-        return "", genero
+        plot = _pedir_sinopsis_manual(pelicula)
+    return plot, genero
 
 
 # ─────────────────────────── LLM ───────────────────────────
+
+def modelo_no_encontrado(model: str):
+    """Ollama responde 404 "not found" cuando el modelo no está descargado."""
+    print(f"\n[ERROR] El modelo '{model}' no está descargado en Ollama.\n"
+          f"        Descárgalo con:  ollama pull {model}\n"
+          f"        (con Ollama en Docker:  docker exec ollama ollama pull {model})",
+          file=sys.stderr)
+    sys.exit(1)
+
 
 def llm(prompt: str, model: str) -> str:
     """
@@ -440,6 +419,8 @@ def llm(prompt: str, model: str) -> str:
     }
     try:
         resp = requests.post(OLLAMA_URL, json=payload, timeout=300)
+        if resp.status_code == 404 and "not found" in resp.text.lower():
+            modelo_no_encontrado(model)
         resp.raise_for_status()
         return resp.json().get("response", "").strip()
     except requests.exceptions.ConnectionError:
@@ -760,7 +741,7 @@ def traducir_chunk(bloques: list[dict], contexto: list[dict], model: str,
                    resumen: str = "", titulo: str = "", genero: str = "") -> list[str]:
     """
     Traduce un chunk de bloques JP→ES usando el modelo indicado.
-    resumen: sinopsis resumida de la película (contexto narrativo)
+    resumen: sinopsis de la película (contexto narrativo)
     titulo:  título de la película (activa conocimiento previo del LLM)
     genero:  género(s) de la película (calibra el registro)
     Devuelve lista de traducciones en el mismo orden que bloques.
@@ -1621,7 +1602,6 @@ def generar_ficheros_estudio(bloques_jp: list[dict], bloques_es: list[dict] | No
     if out_gram.exists():
         print(f"[INFO] Gramática ya existe, saltando: {out_gram}")
     else:
-        model  = MODEL_FAST #la gramática no perdía mucho con el fast
         _generar_gramatica(*args)
 
     if out_vocab.exists():
@@ -1688,10 +1668,10 @@ def main():
     parser.add_argument("--solo-srt-es", action="store_true", dest="solo_srt_es",
                         help="Solo traduce: genera {nombre}_es.srt sin nivel. Ignora --nivel; no genera hiragana, dual, JP ni ficheros de estudio. Conserva los checkpoints de traducción y meta para reutilizarlos en una pasada posterior con --nivel.")
     parser.add_argument("--pelicula", type=str, default=None,
-                        help="Titulo de la pelicula para buscar en Wikipedia. "
+                        help="Titulo de la pelicula o serie para buscar en TMDB. "
                              "Default: nombre del fichero SRT.")
     parser.add_argument("--anio", type=int, default=None,
-                        help="Anio de estreno para afinar busqueda en Wikipedia. "
+                        help="Anio de estreno para elegir el resultado de TMDB. "
                              "Default: ninguno.")
 
     args = parser.parse_args()
@@ -1763,7 +1743,7 @@ def main():
             return
 
         print(f"[INFO] Adaptando japonés al nivel {nivel}...")
-        bloques_jp_adapted = aplicar_hiragana(
+        bloques_jp_adapted, ckpt_hira = aplicar_hiragana(
             bloques_jp_m, nivel, model, output_dir, nombre
         )
 
@@ -1775,6 +1755,7 @@ def main():
         # SRT dual
         out_dual = output_dir / f"{nombre}_{nivel}.srt"
         write_srt_dual(bloques_jp_adapted, traducciones, timestamps, nums, out_dual)
+        clear_checkpoint(ckpt_hira)
 
         # SRT solo ES
         out_es = output_dir / f"{nombre}_{nivel}_es.srt"
@@ -1825,31 +1806,30 @@ def main():
             _txt_es  = [b["lines"].removeprefix(r"{\an2}") for b in bloques_es]
             write_srt_es(_txt_es, _ts_es, _nums_es, out_es)
     else:
-        # Titulo para Wikipedia: parametro o nombre del fichero
-        titulo_wiki = args.pelicula or nombre
+        # Titulo para buscar la sinopsis: parametro o nombre del fichero
+        titulo_pelicula = args.pelicula or nombre
         if not args.pelicula:
-            print(f"[INFO] --pelicula no especificado, buscando en Wikipedia por: '{titulo_wiki}'")
+            print(f"[INFO] --pelicula no especificado, buscando en TMDB por: '{titulo_pelicula}'")
         if not args.anio:
             print(f"[INFO] --anio no especificado, busqueda sin filtro de anio")
 
-        # Checkpoint de meta: resumen + genero (para no repetir Wikipedia al reanudar)
+        # Checkpoint de meta: resumen + genero (para no repetir la busqueda al reanudar)
         ckpt_meta_file = checkpoint_path(output_dir, nombre, "meta")
         ckpt_meta = load_checkpoint(ckpt_meta_file)
         if ckpt_meta:
             resumen = ckpt_meta["data"][0]
             genero  = ckpt_meta["data"][1]
-            print(f"[INFO] Resumen recuperado de checkpoint (evitando llamada a Wikipedia)")
+            print(f"[INFO] Sinopsis recuperada de checkpoint (evitando nueva busqueda)")
         else:
-            # Buscar sinopsis y género en Wikipedia
-            print(f"[INFO] Buscando sinopsis en Wikipedia...")
-            plot, genero = obtener_plot_wikipedia(titulo_wiki, args.anio)
-            resumen, genero = resumir_plot(plot, titulo_wiki, genero)
+            # Buscar sinopsis y género en TMDB
+            print(f"[INFO] Buscando sinopsis en TMDB...")
+            resumen, genero = obtener_plot_tmdb(titulo_pelicula, args.anio)
             save_checkpoint(ckpt_meta_file, [resumen, genero])
 
         print(f"[INFO] Traduciendo con {model} (think=false)...")
         traducciones, ckpt_trad = traducir_completo(
             bloques_jp, model, args.chunk, args.context, output_dir, nombre,
-            resumen=resumen, titulo=titulo_wiki, genero=genero
+            resumen=resumen, titulo=titulo_pelicula, genero=genero
         )
 
         # SRT solo ES — se puede escribir en cuanto la traducción está completa

@@ -98,6 +98,15 @@ def write_srt(blocks, path):
 # LLM
 # ---------------------------------------------------------------------------
 
+def modelo_no_encontrado(model: str):
+    """Ollama responde 404 "not found" cuando el modelo no está descargado."""
+    print(f"\n[ERROR] El modelo '{model}' no está descargado en Ollama.\n"
+          f"        Descárgalo con:  ollama pull {model}\n"
+          f"        (con Ollama en Docker:  docker exec ollama ollama pull {model})",
+          file=sys.stderr)
+    sys.exit(1)
+
+
 def llm_call(model, prompt):
     payload = {
         "model": model,
@@ -107,6 +116,8 @@ def llm_call(model, prompt):
         "options": {"temperature": 0.1},
     }
     resp = requests.post(OLLAMA_URL, json=payload, timeout=300)
+    if resp.status_code == 404 and "not found" in resp.text.lower():
+        modelo_no_encontrado(model)
     resp.raise_for_status()
     return resp.json()["response"].strip()
 

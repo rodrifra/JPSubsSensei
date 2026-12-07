@@ -2,7 +2,7 @@
 
 Local pipeline to translate Japanese movies, generate dual subtitles (JP + ES) and **study Japanese with each movie**: for every title and level it produces grammar, vocabulary and quizzes, which you browse in a web viewer.
 
-Everything runs locally: Whisper (faster-whisper) on the GPU and the LLMs through Ollama in Docker.
+Everything runs locally: Whisper (faster-whisper) on the GPU and the LLMs through Ollama in Docker. The only network access is the synopsis lookup in `traducir_srt.py` (TMDB web page, no API key); if it fails or there is no connection, the script asks you to paste the synopsis by hand.
 
 > Language note: translations, explanations and the viewer interface are currently in Spanish.
 
@@ -150,7 +150,7 @@ python traducir_srt.py movie_limpio.srt --pelicula "Title" --anio 1985 [--nivel 
 python traducir_srt.py movie_limpio.srt --analyze
 ```
 
-Looks up the synopsis on Wikipedia as context, translates in chunks, adapts the Japanese to the level and generates the study files using the contents of `niveles/`. Additional options: `--output`, `--chunk` (10), `--context` (5), `--import-es`, `--analyze-bilingual`, `--solo-srt-es`. The full reference is in the script's docstring and in `--help`.
+Looks up the synopsis and genre of the film or series on TMDB (`--pelicula`, `--anio`) as context, or asks you to paste the synopsis, translates in chunks, adapts the Japanese to the level and generates the study files using the contents of `niveles/`. Additional options: `--output`, `--chunk` (10), `--context` (5), `--import-es`, `--analyze-bilingual`, `--solo-srt-es`. The full reference is in the script's docstring and in `--help`.
 
 Generated files (in the SRT's directory or in `--output`):
 
@@ -167,13 +167,23 @@ Checkpoints (`.ckpt_<name>_<stage>.json`) allow resuming after a failure and are
 
 ### 5. 🎲 Pre-generated quiz: `generar_quiz.py`
 
-**Not documented yet.** The viewer itself shows the invocation `python3 generar_quiz.py <folder> --nivel <level>`, which produces `quiz_<name>_<level>.json` (and `categorias_<name>_<level>.json`, which enables the grammar category filters).
+Generates the pre-computed quiz files for the web viewer. It reads the grammar and vocabulary files and uses the local LLM (Ollama) to create the questions. **The LLM is prompted to generate plausible distractors (similar kanji, close meanings, confusable readings) rather than random choices**, making the quiz pedagogically useful. If the LLM is unavailable, it creates an empty quiz file so the pipeline doesn't break. It outputs quiz_<name>_<level>.json (the questions) and categorias_<name>_<level>.json (the categories used by the grammar filters).
+```
+python3 generar_quiz.py <folder> --nivel <level>
+```
 
 ## 📺 Web viewer
+
+**Zero-backend / client-side:** The web viewer is pure static files (HTML/JS/CSS). Open `subs_sensei.html` in a browser; no server is needed. The only external dependencies are Google Fonts (for typography) and Ollama (for the interactive quiz, optional; if unavailable, it falls back to the pre-generated `quiz_*.json` files).
 
 Files: `web_estudio/subs_sensei.html`, `parsers.js`, `quiz.js`, `loader.js`.
 
 Open it in a browser and pick a folder: either a single movie's folder, or a root folder with one subfolder per movie. The viewer detects files named `gramatica|vocabulario|readme|quiz|categorias_<name>_<level>.(txt|json)`; a level is only valid if it has at least grammar and vocabulary. As the poster it uses the first image in the folder (preferably one named `poster`, `cover` or `folder`).
+
+Notes:
+
+- Quiz source: if the viewer detects Ollama (`http://localhost:11434`, model `gemma4:26b`), it generates the questions on the fly; otherwise it uses the pre-generated `quiz_*.json`. Opened directly from disk (`file://`), the browser blocks the request (Ollama answers 403, shown as a CORS error), so the pre-generated questions are used. To use the LLM, serve the viewer over HTTP, e.g. `python3 -m http.server 8000 --bind 127.0.0.1` inside `web_estudio/`, and open `http://localhost:8000`. Live generation works, but you wait for the LLM on each question, so the pre-generated quiz is the practical mode.
+- Fonts are loaded from Google Fonts. If the system does not have the right fonts installed (or the browser has not cached them), the viewer needs a network connection to fetch them; otherwise, it works fully offline.
 
 ### 📸 Screenshots
 
@@ -185,10 +195,6 @@ Open it in a browser and pick a folder: either a single movie's folder, or a roo
 | **Vocabulary quiz** | **Grammar quiz** |
 | ![Vocabulary Quiz tab](docs/WebQuizV.png) | ![Grammar Quiz modal](docs/WebQuizG.png) |
 
-Notes:
-
-- The quiz calls Ollama directly from the browser (`http://localhost:11434`, model `gemma4:26b`).
-- Fonts are loaded from Google Fonts, so the viewer is not 100 % offline.
 
 ## 🧠 LLMs: Ollama in Docker
 
@@ -202,20 +208,18 @@ Models used by the code:
 | `gemma4:26b` | `--speed fast`, `--analyze` and the viewer's quiz |
 | `qwen3.8:27b` | `--speed qwen`, only in `traducir_srt.py` |
 
-**To do:** review `OLLAMA_KEEP_ALIVE=0` in the compose file (it was set because of a memory problem with long contexts; the reason is undocumented) and confirm that the viewer can call Ollama from the browser (CORS / `OLLAMA_ORIGINS`).
+Pull the models you are going to use before the first run, e.g. `docker exec ollama ollama pull gemma4:31b`. If one is missing, `limpiar_srt.py`, `traducir_srt.py` and `generar_quiz.py` stop with a message saying which model to pull.
 
 ## ⚠️ Known limitations
 
 Found during code review or testing; unless stated otherwise, they are not fixed.
 
-- `traducir_srt.py --import-es`: unlike the normal path, it does not delete the hiragana checkpoint when the dual SRT is finished.
 - `limpiar_srt.py`: when chunks stay unanalyzed, the run has to be repeated to retry them, and the reviews already made are asked again (the output is rebuilt from the original SRT). With a real model (gemma4:31b) it has only been tested on two short ranges of one film: it flagged the digit bursts and `ご視聴ありがとうございました` and removed no dialogue. The fix path (labels, `⚠`) and invalid LLM answers have only been tested with simulated responses.
-- `extraer_srt.py`: the `./models/...` paths depend on the working directory.
 - `extraer_srt.py`: `fijar_ld_library_path_nvidia()` has no effect on the test machine (the pip files live in `nvidia/cu13/lib` and cuBLAS is resolved by the system CUDA).
 - The profile only partially adapts to the type of movie (drama, action…): Demucs and the VAD pad/silence (decided from a single metric, the average speech duration) are the only things that vary. The VAD threshold (0.35), `no_speech_threshold` and `condition_on_previous_text` are fixed in the generated profile (the other parameters can be added by hand, see stage 2): no audio metric has been found that predicts a better value for a given movie. In one test, `no_speech_threshold` 1.0 recovered the same text as 0.6. The voice/noise metrics are being collected but not used yet; the plan is to tie parameters to the type of movie once enough movies have been measured. The 2 s threshold is compared against an average duration measured with Silero at 100 ms of silence, while the parameters it decides act at 300-500 ms; in the five tested movies the average was always below 2 s, so the other option (500/400) has never been tested.
 - Normalization: there is no automatic criterion (it is always asked, default no). The old rule (fewer than 10 % of windows above -32 dBFS) did not predict whether normalizing helps: with Demucs it recovered quiet speech at VAD threshold 0.5 in two films, added nothing at 0.35, and worsened segmentation in an action film at 0.5 and 0.35. The voice level after Demucs does not order the results.
 - `analyze_audio.py`: `perfil.json` stores `audio_final` as an absolute path, so the work folder cannot be moved or mounted elsewhere without editing it. The Demucs output is not validated beyond its exit code and the existence of `vocals.wav`.
 - Whisper writes text over passages with music or songs (e.g. `ご視聴ありがとうございました`, `おわり` or katakana renderings of lyrics) whatever the VAD threshold, though not over a speech-less scene in one film; at 0.35 it also wrote a burst of very short blocks with digits at the end of a test range in one film. Removing them is left to `limpiar_srt.py`.
 - `extraer_srt.py`: an interrupted run cannot be resumed; the SRT is written while transcribing, but the run has to start over.
-- Model choice: `large-v3-turbo` is the default. The comparison with `large-v3` rests on 15 s tracks and is inconclusive (turbo is about 3 times faster; each model made different errors), and `analyze` does not recommend a model.
+- Model choice: `large-v3` is the default. In `--comparar` runs on three films (10 tracks of 15 s each, no reference subtitles), `large-v3-turbo` was 4-5 times faster, but neither model was consistently more accurate by manual reading; `large-v3` was clearly better on the Kansai-dialect film, and turbo produced one repetition loop. Not scored against a reference; `analyze` does not recommend a model.
 - `parsers.js`: `vocabValido` discards single-character words without a note (e.g. 目, 手, 水). `parseReadmeMarkdown` does not escape HTML.
